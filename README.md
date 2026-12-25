@@ -1,63 +1,69 @@
-# 信用卡交易欺诈预测（多模型集成与结构性低风险校准）
+<p align="right">
+  <a href="README_zh.md">
+    <img src="https://img.shields.io/badge/Language-%E4%B8%AD%E6%96%87-blue?style=for-the-badge" alt="Switch to Chinese">
+  </a>
+</p>
 
-**Kaggle Playground Series S6E11（Predicting Credit Card Fraud）** 的独立解决方案，围绕高类别不平衡风控表征构建特征工程、多架构 5 折交叉验证集成与低风险子群局部排序精调管线，评测指标为 **ROC-AUC**。
+# Credit Card Fraud Prediction (Multi-Model Ensemble & Structural Low-Risk Calibration)
+
+Standalone solution for **Kaggle Playground Series S6E11 (Predicting Credit Card Fraud)**, implementing high-imbalance risk-modeling feature engineering, a multi-architecture 5-fold cross-validation ensemble, and localized rank refinement for low-risk subgroups, evaluated by **ROC-AUC**.
 
 ---
 
-## 竞赛结果与验证表现
+## Competition Results & Validation Performance
 
-| 阶段 / 提交配置 | 本地 5 折 OOF AUC | 公开榜（Public LB） | 私有榜（Private LB） | 最终排名 |
+| Stage / Submission Config | Local 5-Fold OOF AUC | Public LB | Private LB | Final Rank |
 |---|---|---|---|---|
-| 5 折交叉验证主框架（Sub `59096855`） | **0.95287072** | **0.95320** | **0.94959** | — |
-| 全量高阶优化组合峰值 | — | **0.95819** | **0.94263** | **65 / 3,769（前 1.7%）** |
+| 5-Fold CV Core Framework (Sub `59096855`) | **0.95287072** | **0.95320** | **0.94959** | — |
+| Full Higher-Order Ensemble Peak | — | **0.95819** | **0.94263** | **65 / 3,769 (Top 1.7%)** |
 
 ---
 
-## 核心技术与工程设计
+## Core Techniques & Engineering Design
 
-1. **交互行为特征与配对目标编码（`src/train_fraud.py`）**：
-   - 基于风控领域统计构建交易速率与金额行为比率特征：时均距离（`distance_from_home_km / hours_since_last_txn`）、单笔余额占比（`amount_usd / account_balance_usd`）、商户风险动量交叉项（`merchant_risk_score * velocity_score`）及风险标志位累积计数；
-   - 对高频单列与高阶两两组合键使用折叠内防泄漏目标编码（Out-of-Fold Target Encoding），兼顾基数膨胀抑制与交互信号保留；
-   - 同套划分协同训练 **LightGBM（FE / Raw）**、**XGBoost**、**CatBoost** 与 **HistGradientBoosting** 五类异构学习器，导出对齐的 OOF 与测试集预测向量。
-2. **结构性极低风险空间定位与保序微调（`src/adjust_low_risk.py`）**：
-   - 在严格无任何异常风险标记（`cvv_retry_count == 0`、`prior_disputes == 0` 且 8 项安全标记全为假）的交集中分离高置信安全子群与扩展低风险分区；
-   - 在 logit 域实施受限保序下调，显著净化极低风险段排序尾部。
-3. **百分位秩稳健融合（`src/make_submission.py`）**：
-   - 对不同梯度提升树架构输出先做百分位秩标准化后再加权平均，规避树模型原始概率标度差异。
-4. **序列化 ID 漂移审计与配对 DeLong 检验（`src/audit_fraud_id_signal.py`、`src/evaluate_fraud_repeated_cv.py`）**：
-   - 核查交易 ID 时序自相关与周期频谱，杜绝泄漏伪信号；使用 **Paired DeLong ROC-AUC 检验** 严格检验多随机种子改进的 90% 置信下界。
+1. **Behavioral Interaction Features & Pairwise Target Encoding (`src/train_fraud.py`)**:
+   - Constructs domain-driven transaction velocity and amount behavioral ratios: hourly travel speed (`distance_from_home_km / hours_since_last_txn`), single-transaction balance ratio (`amount_usd / account_balance_usd`), merchant risk-velocity interaction (`merchant_risk_score * velocity_score`), and cumulative risk-flag counts;
+   - Applies leak-free Out-of-Fold Target Encoding to high-frequency single columns and higher-order pairwise key combinations, controlling cardinality explosion while preserving interaction signals;
+   - Co-trains five heterogeneous learners—**LightGBM (FE / Raw)**, **XGBoost**, **CatBoost**, and **HistGradientBoosting**—on identical fold splits, exporting aligned OOF and test prediction vectors.
+2. **Structural Ultra-Low-Risk Region Isolation & Order-Preserving Refinement (`src/adjust_low_risk.py`)**:
+   - Isolates a high-confidence safe subgroup and an extended low-risk partition within the strict zero-anomaly intersection (`cvv_retry_count == 0`, `prior_disputes == 0`, and all 8 security flags false);
+   - Applies constrained order-preserving downward shifts in logit space, significantly purifying the ultra-low-risk ranking tail.
+3. **Robust Percentile-Rank Blending (`src/make_submission.py`)**:
+   - Normalizes predictions from distinct GBDT architectures to percentile ranks prior to weighted averaging, avoiding raw probability scale discrepancies across tree families.
+4. **Sequential ID Drift Audit & Paired DeLong Testing (`src/audit_fraud_id_signal.py`, `src/evaluate_fraud_repeated_cv.py`)**:
+   - Audits transaction ID temporal autocorrelation and periodic FFT spectra to rule out leakage artifacts; applies **Paired DeLong ROC-AUC tests** to rigorously verify the 90% lower confidence bound of multi-seed improvements.
 
 ---
 
-## 仓库结构
+## Repository Structure
 
 ```text
 predicting-credit-card-fraud/
 ├── src/
-│   ├── train_fraud.py                # 5 折特征工程、成对目标编码与多架构训练导出
-│   ├── adjust_low_risk.py            # 零/低风险子群结构识别与保序校准
-│   ├── make_submission.py            # 百分位秩多模型融合提交脚本
-│   ├── audit_fraud_id_signal.py      # 时序自相关、FFT 频谱与前向切分泄漏审计
-│   └── evaluate_fraud_repeated_cv.py # 重复交叉验证与 Paired DeLong 显著性评估
+│   ├── train_fraud.py                # 5-fold feature engineering, pairwise target encoding & multi-architecture training/export
+│   ├── adjust_low_risk.py            # Zero/low-risk subgroup identification & order-preserving calibration
+│   ├── make_submission.py            # Percentile-rank multi-model blending submission script
+│   ├── audit_fraud_id_signal.py      # Temporal autocorrelation, FFT spectrum & forward-split leakage audit
+│   └── evaluate_fraud_repeated_cv.py # Repeated CV & Paired DeLong significance evaluation
 ├── requirements.txt
 └── LICENSE
 ```
 
 ---
 
-## 快速开始
+## Quick Start
 
 ```bash
 pip install -r requirements.txt
 
-# 1. 分别训练各类基模型（导出 OOF 与测试概率至 outputs/）
+# 1. Train each base model separately (exports OOF and test probabilities to outputs/)
 python src/train_fraud.py --model lgbm_fe --data data --out outputs --threads 16
 python src/train_fraud.py --model cat_fe  --data data --out outputs --threads 16
 python src/train_fraud.py --model xgb_fe  --data data --out outputs --threads 16
 
-# 2. 百分位秩加权融合生成基准提交
+# 2. Generate baseline submission via percentile-rank weighted blending
 python src/make_submission.py --data data --output outputs/submission.csv     outputs/lgbm_fe_test.npy outputs/cat_fe_test.npy outputs/xgb_fe_test.npy
 
-# 3. 执行结构性低风险区间局部校准
+# 3. Apply structural low-risk localized calibration
 python src/adjust_low_risk.py --data data --submission outputs/submission.csv     --output outputs/submission_calibrated.csv
 ```
